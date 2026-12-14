@@ -2,15 +2,15 @@
 
 | Project | YingXia Local Video Manager & Poster Wall |
 |---|---|
-| Doc version | v2.7.0 |
-| Written | 2026-09-09 |
-| Current product version | v2.7.0 |
+| Doc version | v2.7.2 |
+| Written | 2026-12-14 |
+| Current product version | v2.7.2 |
 | Doc status | Reviewed (single-author spec) |
 | Source | Personal collection management + historical feature iteration |
 | References | `HANDOFF.md` (project handoff), `CHANGELOG.md` (version history), `src/shared/ipc.ts` (capability list) |
 
 > This document follows an enterprise-grade PRD structure: **context → evolution → full feature spec → non-functional requirements → data model → risks & roadmap**.
-> All modules verified against the codebase (as of v2.7.0). Markers like 【Current】indicate features still present in v2.7.0.
+> All modules verified against the codebase (as of v2.7.2). Markers like 【Current】indicate features still present in v2.7.2.
 
 ---
 
@@ -64,6 +64,8 @@ The user owns a large collection of local video files organized into folders nam
 | Stability release | v2.5.0 | Fix self-killing upgrade detection; feature stabilization and PRD alignment |
 | Internationalization & compliance | v2.6.6–2.6.7 | NSIS installer language selection at first step and registry persistence; main process reads installer language on first launch; English user notice removes PRC legal references; uninstaller follows installer language. v2.6.7 further merges the in-app uninstall confirmation with the "keep / delete user data" choice into one flow, and fixes the deletion-phase error (UTF-8 BOM for the PowerShell guard script, parameter binding, lingering-process lock release, deletion retries 3→5). |
 | **License & compliance upgrade** | **v2.7.0** | Open source license switched from MIT to Ying Xia Dual License v1.0 (bilingual five-chapter structure: Non-Commercial Free Use, Malware Prohibition with three-layer protection, Commercial Use, Rights Reserved, Disclaimer); new in-app license modal (LicenseModal) accessible from About modal footer, with bilingual auto-switch and one-click email copy; PRD/README/CHANGELOG fully updated to v2.7.0. |
+| Performance & data safety | v2.7.1 | Corrupted `data.json` preserved with `.bak` recovery / rolling backups and write-retry backoff; O(1) path index for scan/reconcile; LRU cache for code extraction; frame-extraction process convergence; async buffered log writes; virtualized list view; update check via proxy; `scripts/check-code.mjs` regression self-check. |
+| **Metadata source fixes & UX** | **v2.7.2** | **JavLibrary restored** via hidden Electron browser window passing Cloudflare verification, with new page parser and serialized fetch queue; `system` proxy resolution fixed for both Node.js and Chromium stacks; JavDB new-page parsing, rating cleanup and guest-session fallback; JavBus 404 treated as no-result and MGStage screenshot download fixed; Javapi upstream errors surfaced; numeric-prefix code extraction with file extension fixed; 3-step reconcile guide with bilingual AI prompt (copy / open Grok / open playlist Excel / jump to playlist settings); bilingual README/CHANGELOG/PRD updated to v2.7.2. |
 ### 2.1 Recent Fix Cluster (v2.2.4 – v2.2.10)
 
 | Version | User Feedback | Root Cause | Fix |
@@ -163,7 +165,7 @@ The user owns a large collection of local video files organized into folders nam
 
 | Requirement | Description |
 |---|---|
-| Sources | Javapi (self-hosted, free, no anti-bot) / Javinfo (aggregator API) / JavDB (rich info but Cloudflare-blocked) / JavBus (medium info, age-gate bypass) / JavLibrary (lightweight, last resort) |
+| Sources | Javapi (self-hosted, subject to upstream JavDB API auth and scraper status) / Javinfo (aggregator API, requires Key) / JavDB (rich info, requires login cookie with guest-session fallback) / JavBus (medium info, age-gate bypass, 404 treated as no-result) / JavLibrary (lightweight, last resort; hidden Electron window passes Cloudflare verification) |
 | Fetch order | `dataSource: 'auto'` follows `customSourceOrder` (default Javapi → Javinfo → JavDB → JavBus → JavLibrary); manual single source for debugging |
 | Order adjustment | SettingsModal drag ⠿ / ↑↓ buttons / restore recommended (v2.2.6+) |
 | Fallback mechanism | Try each source in order, stop on first hit; any source that fails **3 consecutive network errors** (not "no results") is disabled for this batch; JavBus failing 3x stops the entire batch (avoids spinning) |
@@ -400,4 +402,4 @@ Video {
 
 ---
 
-:*End of document. This PRD covers all features present as of v2.7.0. New requirements should be appended to Section 10 Roadmap and reviewed.*
+:*End of document. This PRD covers all features present as of v2.7.2. New requirements should be appended to Section 10 Roadmap and reviewed.*

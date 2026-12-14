@@ -1,5 +1,19 @@
 # 更新日志（Changelog）
 
+## v2.7.2（2026-12-14）
+
+**JavLibrary 恢复可用 + 抓取源适配增强 + 对账三步引导**
+
+- **JavLibrary 恢复可用**：站点全站受 Cloudflare 托管验证保护，普通 HTTP 抓取全部返回 403。现改用隐藏 `BrowserWindow`（原生 Electron UA、复用 `defaultSession` 系统代理）加载页面并自动通过验证，再解析新版页面结构（标题、日期、时长、导演、片商、评分、类别、演员、封面、截图）。隐藏窗口按串行队列执行、每次抓取后销毁；首次冷启动约 15–30 秒，`cf_clearance` 同会话复用后约 2–4 秒；放宽验证等待超时并扩展验证页识别，降低偶发超时；主进程跟踪主窗口句柄，隐藏辅助窗口销毁不再误触发退出，也不会被托盘/二次实例误当作主窗口显示。
+- **系统代理修复（system 模式）**：原实现只读 `HTTP_PROXY` 等环境变量（从资源管理器启动的 Electron 通常没有），改为通过 Chromium `session.resolveProxy` 解析 Windows 系统代理并构建 undici `ProxyAgent`/SOCKS Agent；代理配置同时覆盖 Node.js 请求与 Chromium 网络栈，`testProxyConnectivity` 在 system 模式先刷新解析结果。
+- **JavDB 新版页面适配与解析修复**：演员解析支持 `actor-female` / `actor-male` class（保留旧版 `♀/♂` 符号回退）；类别限定在「類別」面板内读取，避免误抓导航栏；元数据正则增加 `</div>` 终止符并统一简繁体键名；`cleanGenreName` 不再误删 `4K`、`4小時以上作品` 等数字；识别登录页并明确提示需要有效 Cookie；评分只保留数值（`4.14分, 由2071人評價` → `4.14`）。
+- **JavDB 匿名会话 Cookie 兜底**：未配置 Cookie 或请求被重定向到登录页时，自动访问首页获取 `_jdb_session` 等会话 Cookie 并重试一次；用户手工 Cookie 始终优先。JavDB 目前对匿名搜索大多返回登录页，仍建议在设置中保留有效 Cookie。
+- **JavBus 与图片下载修复**：搜索页对未收录番号返回 HTTP 404 时按正常无结果静默处理，不再累计失败或误触发批量停止；非 2xx 与网络异常保留错误码并回调 `onError`；图片下载遇到 `ERR_BLOCKED_BY_CLIENT`（如 MGStage 图床对跨站详情页 Referer 的拦截）时自动去掉 Referer 重试一次，修复此类截图 0/N 的问题。
+- **Javapi / Javinfo 错误提示**：Javapi 响应缺少 `movie` 且上游站点报错时，明确提示失败原因（当前本地服务上游 JavDB API 需要 JWT 登录、部分爬虫禁用），不再静默显示无结果；Javinfo 未配置 Key 时保持快速短路，接口连通性已验证（无效 Key 返回 401）。
+- **番号提取修复**：数字开头番号在文件名带扩展名时（如 `324SRTD-0366.mp4`）此前提取失败，现正确返回 `324SRTD-0366`；`scripts/check-code.mjs` 增加对应断言。
+- **对账提醒三步引导（`ReconcileDialog`）**：未收录视频的对账弹窗升级为三步引导——复制未收录番号 → 复制/生成 AI 提示词（内置中英文模板，含 Excel 表头、分类体系与评分标准，支持一键复制与打开 Grok）→ 打开片单 Excel 或跳转片单设置；新增中英文 i18n 文案并在 `App.tsx` 接线外部链接与库设置跳转。
+- **真实资源库实测**：使用 93 个视频目录 / 91 个唯一番号完成 JavDB、JavBus、JavLibrary、Javapi、Javinfo 与自动降级流程验证；文档（README / PRD / CHANGELOG 双语）同步更新至 v2.7.2。
+
 ## v2.7.1（2026-09-27）
 
 **大库性能优化 + 数据安全加固（全库优化分析批量修复）**

@@ -295,7 +295,11 @@ function extractCodeUncached(t: string): string {
   //      · 2-5 位是为了排除手机录像名 V60803-173433（6 位时间戳）
   //      · NOT_CODE_PREFIX 排除 VOL-01 / NO-007 / CD-1 这类卷号/编号/画质词
   //      · 前缀含字母是为了排除 720-1080 / 2024-01-01 这类纯数字组合
-  for (const raw of ascii.split(/[^A-Za-z0-9._-]+/)) {
+  const fallbackSrc = ascii.replace(
+    /\.(MP4|MKV|AVI|WMV|MOV|RMVB|RM|FLV|WEBM|M4V|MPG|MPEG|TS|M2TS|ISO)$/i,
+    ''
+  )
+  for (const raw of fallbackSrc.split(/[^A-Za-z0-9._-]+/)) {
     const tok = raw.toUpperCase().replace(/[._]+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '')
     const m = tok.match(CODE_RE_DIGIT_PREFIX)
     if (!m) continue

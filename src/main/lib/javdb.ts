@@ -26,7 +26,8 @@ export function cleanGenreName(raw: string): string | null {
   // 去掉尾部数字计数
   s = s.replace(/\s*\d+\s*$/, '')
   // 去掉方括号/圆括号包裹的纯数字（【5】/[5]/(5)）
-  s = s.replace(/[【\[(]?\s*\d+\s*[】\])]?/g, '')
+  // 注意：括号必须是必需的，否则会把标签里的数字一并删掉（如「4K」→「K」、「4小時以上作品」）
+  s = s.replace(/[【\[(（]\s*\d+\s*[】\])）]/g, '')
   // 去掉全角括号包裹但不含实质内容的残留（如「多人」→ 保留，「」→ 去掉）
   s = s.replace(/[【】\[\]()（）]/g, '')
   s = s.trim()
@@ -47,14 +48,93 @@ export { extractCode }
 const ITEM_RE =
   /<a href="\/v\/([A-Za-z0-9]+)" class="box"[^>]*>[\s\S]*?<img[^>]*src="(https?:\/\/[^"]+)"[\s\S]*?<div class="video-title"><strong>([^<]+)<\/strong>/g
 
-async function getText(url: string, settings: Settings): Promise<string> {
+const LOGIN_PAGE_RE = /<title>\s*登入\s*\|/i
+
+function isLoginPageHtml(html: string): boolean {
+  return LOGIN_PAGE_RE.test(html) && !/class="box"/.test(html)
+}
+
+// 匿名会话 Cookie：JavDB 首页会给无 Cookie 请求下发会话 Cookie（如 _jdb_session），
+// 携带它即可正常搜索/打开详情页。用户手填的 Cookie 始终优先；匿名会话在内存里缓存 1 小时。
+let anonCookie = ''
+let anonCookieAt = 0
+const ANON_COOKIE_TTL = 60 * 60 * 1000
+
+function cookieHeaderFrom(res: Response): string {
+  const headers = res.headers as Headers & { getSetCookie?: () => string[] }
+  let lines: string[] = []
+  try {
+    if (typeof headers.getSetCookie === 'function') lines = headers.getSetCookie()
+  } catch {
+    /* 回退到 get('set-cookie') */
+  }
+  if (!lines.length) {
+    const raw = res.headers.get('set-cookie')
+    if (raw) lines = [raw]
+  }
+  const pairs: string[] = []
+  const seen = new Set<string>()
+  for (const line of lines) {
+    // 只取 name=value（丢弃 Path/Expires 等属性；undici 合并多条时按逗号拆分也安全）
+    for (const part of line.split(/,(?=\s*[A-Za-z0-9!#$%&'*+\-.^_`|~]+=)/)) {
+      const first = part.split(';')[0].trim()
+      const eq = first.indexOf('=')
+      if (eq <= 0) continue
+      const name = first.slice(0, eq).trim()
+      if (seen.has(name)) continue
+      seen.add(name)
+      pairs.push(first)
+    }
+  }
+  return pairs.join('; ')
+}
+
+/** 获取/刷新 JavDB 匿名会话 Cookie（失败静默返回已有缓存或空串） */
+async function fetchAnonCookie(settings: Settings, force = false): Promise<string> {
+  if (!force && anonCookie && Date.now() - anonCookieAt < ANON_COOKIE_TTL) return anonCookie
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 12000)
+  try {
+    const res = await fetch(BASE + '/', {
+      headers: {
+        'User-Agent': UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
+      },
+      signal: ctrl.signal,
+      dispatcher: getDispatcher(settings)
+    })
+    const cookie = cookieHeaderFrom(res)
+    if (cookie) {
+      anonCookie = cookie
+      anonCookieAt = Date.now()
+    }
+    // 释放响应体，避免连接挂起
+    try {
+      await res.body?.cancel()
+    } catch {
+      /* 忽略 */
+    }
+    return anonCookie
+  } catch {
+    return anonCookie
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function fetchJavdbTextOnce(
+  url: string,
+  cookie: string,
+  settings: Settings
+): Promise<{ ok: boolean; status: number; html: string }> {
   const headers: Record<string, string> = {
     'User-Agent': UA,
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
     Referer: BASE + '/'
   }
-  if (settings.javdbCookie.trim()) headers.Cookie = settings.javdbCookie.trim()
+  if (cookie) headers.Cookie = cookie
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 12000)
   try {
@@ -63,7 +143,14 @@ async function getText(url: string, settings: Settings): Promise<string> {
       signal: ctrl.signal,
       dispatcher: getDispatcher(settings)
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!res.ok) {
+      try {
+        await res.body?.cancel()
+      } catch {
+        /* 忽略 */
+      }
+      return { ok: false, status: res.status, html: '' }
+    }
     // JavDB 部分页面是 Big5/GBK（如繁体搜索结果），不是 UTF-8。
     // Node 的 res.text() 默认按 UTF-8 解码，遇到 Big5 中文会全部 mojibake（如「戀情沉賽」乱码）。
     // 修复：读 Content-Type charset → 兜底扫 HTML <meta charset> → 默认 utf-8。
@@ -78,14 +165,35 @@ async function getText(url: string, settings: Settings): Promise<string> {
     const metaCharset = (metaMatch?.[1] || '').toLowerCase()
     let charset = (ctCharset || metaCharset || 'utf-8').toLowerCase()
     if (charset === 'gb2312') charset = 'gbk'
+    let html: string
     try {
-      return new TextDecoder(charset).decode(buf)
+      html = new TextDecoder(charset).decode(buf)
     } catch {
-      return new TextDecoder('utf-8').decode(buf)
+      html = new TextDecoder('utf-8').decode(buf)
     }
+    return { ok: true, status: res.status, html }
   } finally {
     clearTimeout(timer)
   }
+}
+
+async function getText(url: string, settings: Settings): Promise<string> {
+  const userCookie = settings.javdbCookie.trim()
+  // 未配置 Cookie 时先自动获取匿名会话 Cookie；配置了则优先使用用户 Cookie
+  const primary = userCookie || (await fetchAnonCookie(settings))
+  const first = await fetchJavdbTextOnce(url, primary, settings)
+  if (first.ok && !isLoginPageHtml(first.html)) return first.html
+
+  // 用户 Cookie 失效/被要求登录，或匿名会话失效：刷新匿名会话再试一次
+  const anon = await fetchAnonCookie(settings, true)
+  if (anon && anon !== primary) {
+    const retry = await fetchJavdbTextOnce(url, anon, settings)
+    if (retry.ok && !isLoginPageHtml(retry.html)) return retry.html
+    if (!retry.ok) throw new Error(`HTTP ${retry.status}`)
+    return retry.html
+  }
+  if (!first.ok) throw new Error(`HTTP ${first.status}`)
+  return first.html
 }
 
 /**
@@ -110,6 +218,11 @@ export async function searchJavdb(
   } catch (e) {
     console.log(`[search] ${codeNorm} getText FAILED: ${(e as Error)?.message || e}`)
     onError?.(`JavDB 请求失败：${(e as Error)?.message || e}`)
+    return null
+  }
+  // 2026-12 起 JavDB 对无登录态/失效 Cookie 的搜索请求会返回登录页（而非空结果）
+  if (/<title>\s*登入\s*\|/i.test(html) && !/class="box"/.test(html)) {
+    onError?.('JavDB 需要登录 Cookie（当前 JavDB Cookie 为空或已失效，请重新从浏览器复制）')
     return null
   }
   const items: JavdbResult[] = []
@@ -172,7 +285,21 @@ export async function cacheRemoteImage(
   const timer = setTimeout(() => ctrl.abort(), 15000)
   try {
     // v2.2.14-fix：Node fetch 的 TLS 指纹会被 DMM 图床拦截；改用 Electron Chromium 网络栈下载图片。
-    const res = await net.fetch(remoteUrl, { headers, signal: ctrl.signal })
+    let res: Response
+    try {
+      res = await net.fetch(remoteUrl, { headers, signal: ctrl.signal })
+    } catch (e) {
+      const msg = String((e as Error)?.message || e)
+      // 部分图床（实测 image.mgstage.com）会对跨站详情页 Referer 直接中断请求（ERR_BLOCKED_BY_CLIENT），
+      // 去掉 Referer 重试一次即可正常返回（对应 JavBus 的 MGStage 系列截图）。
+      if (headers.Referer && /ERR_BLOCKED_BY_CLIENT/i.test(msg)) {
+        const retryHeaders = { ...headers }
+        delete retryHeaders.Referer
+        res = await net.fetch(remoteUrl, { headers: retryHeaders, signal: ctrl.signal })
+      } else {
+        throw e
+      }
+    }
     if (!res.ok) {
       console.log(`[cacheRemoteImage] ${key} HTTP ${res.status} ${remoteUrl}`)
       onFail?.(res.status === 403 ? 'http-403' : `http-${res.status}`)
@@ -245,19 +372,15 @@ export function parseJavdbDetailHtml(html: string, fallbackCode: string): JavdbD
   const titleMatch = html.match(/<strong[^>]*class="[^"]*current-title[^"]*"[^>]*>([\s\S]*?)<\/strong>/)
   const title = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, '').trim() : ''
 
-  // 番号：<strong>SONE-560</strong>（首个独立 strong，通常是页头的番号）
-  // 跳过 current-title 和「關於」「熱搜」
-  const codeMatch = html.match(/<strong[^>]*>\s*([A-Z]{2,}[-_][A-Z0-9]+)\s*<\/strong>/)
-  const code = codeMatch ? codeMatch[1].trim() : fallbackCode
-
-  // 元数据键值对：<strong>KEY:</strong>VALUE ... up to next <strong|</li>|<br
+  // 元数据键值对：<div class="panel-block"><strong>KEY:</strong> VALUE</div>
+  // 每行是独立的 panel-block，值以 </div> 结束；旧回退里没有 </div> 终止符，
+  // 遇到「演員」行（后面是 review 按钮而不是下一个 <strong>）会把整页剩余内容都吞进来。
   const meta: Record<string, string> = {}
   const metaRe =
-    /<strong[^>]*>([^<]+?)(?:[::]\s*<\/strong>)\s*([\s\S]*?)(?=<strong[^>]*>[^<]+?[::]?\s*<\/strong>|<br\s*\/?|<\/li>)/g
+    /<strong[^>]*>([^<]+?)(?:[::]\s*<\/strong>)\s*([\s\S]*?)(?=<strong[^>]*>[^<]+?[::]?\s*<\/strong>|<br\s*\/?|<\/li>|<\/div>)/g
   let mm: RegExpExecArray | null
   while ((mm = metaRe.exec(html)) !== null) {
     const key = mm[1].trim()
-    // 去掉 &nbsp; 等 HTML 实体和首尾空白
     const val = mm[2]
       .replace(/<[^>]+>/g, '')
       .replace(/&nbsp;/g, ' ')
@@ -265,37 +388,40 @@ export function parseJavdbDetailHtml(html: string, fallbackCode: string): JavdbD
       .trim()
     if (key && val && !['關於', '熱搜'].includes(key)) meta[key] = val
   }
+  // 页面可能有繁體/简体两套标签，统一取值
+  const metaVal = (...keys: string[]): string | undefined => {
+    for (const k of keys) if (meta[k]) return meta[k]
+    return undefined
+  }
 
-  // 演员解析（女优 / 男演员）—— 按文档顺序 zip 配对，最稳健的策略。
-  // JavDB 详情页中，每个演员 <a href="/actors/UID">NAME</a> 之后会有一个性别符号 ♀/♂，
-  // 但物理位置不固定（可能紧跟链接、可能行尾集中、可能被 <span> 包裹）。
-  // 1) section 范围：「演員/演员」标签之后 → 下一个 <strong>（下一条元数据）或 2500 字符上限。
-    // **不**在第一个 <br> 处截断 —— JavDB 常用 <br> 分隔女优组与男演员组，提前截断会把
-    // 后面整组演员与对应符号一起丢掉（旧版的坑）。也不回退到整页扫描（会混入侧栏/底部推荐）。
-  // 2) 解码 HTML 实体 ♀/♂（&#9792; &#x2640; / &#9794; &#x2642;），保证符号一定能匹配。
-  // 3) UID 放宽匹配（[A-Za-z0-9]+），不要求含数字；类别 slug 不会出现在「演員」行内。
-  // 4) **按文档顺序 zip**：把 section 里所有 ♀/♂ 符号与所有演员链接一一对应，第 N 个符号
-    // 决定第 N 个演员的性别。这种「按序配对」对符号物理位置完全无关，是最稳健的。
-  // 5) 危险兜底已移除：若一个 ♀ 都没解析到，actresses 留空，**绝不**把整组演员当女优。
+  // 番号：<strong>SONE-560</strong>（首个独立 strong，通常是页头的番号）
+  // 跳过 current-title 和「關於」「熱搜」
+  const codeMatch = html.match(/<strong[^>]*>\s*([A-Z]{2,}[-_][A-Z0-9]+)\s*<\/strong>/)
+  const code = (metaVal('番號', '番号') || codeMatch?.[1] || fallbackCode).trim()
+
+  // 演员解析（女优 / 男演员）
+  // 新版 JavDB（2026-12 实测）不再在演员名后输出 ♀/♂ 符号，而是给链接加性别 class：
+  //   <a class="actor-female" href="/actors/UID">NAME</a>
+  // 旧版结构（符号在演员行某处）仍保留兼容：页面没有 actor-female/actor-male 时，
+  // 按文档顺序把 ♀/♂ 符号与演员链接 zip 配对。
   const actressSet: string[] = []
+  const addActress = (raw: string) => {
+    const name = raw.trim()
+    if (name && !actressSet.includes(name)) actressSet.push(name)
+  }
   const labelRe = /<strong[^>]*>(?:演員|演员)\s*[:：]?\s*<\/strong>/i
   const labelMatch = labelRe.exec(html)
   if (labelMatch) {
     const sectionStart = labelMatch.index + labelMatch[0].length
     const rest = html.slice(sectionStart)
-    // section 范围：演員标签后取大窗口（10000 字符），不再在「下一个 <strong>」处截断——
-    // JavDB 在「演員」下常带子标题（<strong>女优</strong> / <strong>男演员</strong>），
-    // 旧逻辑在第一个子标题就切了，导致后面真正的演员链接全部丢失。
-    // 类别行（href="/actors/<lowercase-slug>"）会在演员行之后，符号只有演员的 ♀/♂，
-    // zip 按顺序配对时，类别链接排在最后、分配不到符号，被自动忽略，不会污染结果。
-    const cap = 10000
-    const sectionEnd = cap
+    // 演员行是单个 panel-block，截到该行 </div> 或 10000 字符上限，避免误吃页面其他区域的 /actors/ 链接
+    const closeIdx = rest.indexOf('</div>')
+    const sectionLen = closeIdx > 0 && closeIdx < 10000 ? closeIdx : Math.min(rest.length, 10000)
     const section = rest
-      .slice(0, sectionEnd)
+      .slice(0, sectionLen)
       .replace(/&#9792;|&#x2640;/g, '♀') // ♀
       .replace(/&#9794;|&#x2642;/g, '♂') // ♂
 
-    // 演员链接（按文档顺序）
     const linkRe = /href="\/actors\/([A-Za-z0-9]+)"[^>]*>([^<]+)<\/a>/g
     const links: string[] = []
     let lm: RegExpExecArray | null
@@ -304,37 +430,85 @@ export function parseJavdbDetailHtml(html: string, fallbackCode: string): JavdbD
       if (name) links.push(name)
     }
 
-    // 性别符号（按文档顺序）
-    const symbolRe = /[♀♂]/g
-    const symbols: string[] = []
-    let sm: RegExpExecArray | null
-    while ((sm = symbolRe.exec(section)) !== null) symbols.push(sm[0])
-
-    // zip：第 N 个符号决定第 N 个演员
-    for (let i = 0; i < links.length && i < symbols.length; i++) {
-      if (symbols[i] === '♀' && !actressSet.includes(links[i])) {
-        actressSet.push(links[i])
+    const useGenderClass = /\bclass=["'][^"']*\bactor-(?:female|male)\b[^"']*["']/i.test(section)
+    if (useGenderClass) {
+      let femaleCount = 0
+      let maleCount = 0
+      const anchorRe = /<a\b([^>]*)>([^<]+)<\/a>/g
+      let am: RegExpExecArray | null
+      while ((am = anchorRe.exec(section)) !== null) {
+        const attrs = am[1] || ''
+        if (!/href="\/actors\/[A-Za-z0-9]+"/.test(attrs)) continue
+        const name = am[2].trim()
+        if (!name) continue
+        if (/\bclass=["'][^"']*\bactor-female\b[^"']*["']/i.test(attrs)) {
+          addActress(name)
+          femaleCount++
+        } else if (/\bclass=["'][^"']*\bactor-male\b[^"']*["']/i.test(attrs)) {
+          maleCount++
+        }
       }
+      console.log(
+        `[parse] ${fallbackCode} label=true sectionLen=${section.length} links=${links.length} ` +
+        `genderClass female=${femaleCount} male=${maleCount} actresses=[${actressSet.join(',')}]`
+      )
+    } else {
+      const symbolRe = /[♀♂]/g
+      const symbols: string[] = []
+      let sm: RegExpExecArray | null
+      while ((sm = symbolRe.exec(section)) !== null) symbols.push(sm[0])
+      for (let i = 0; i < links.length && i < symbols.length; i++) {
+        if (symbols[i] === '♀') addActress(links[i])
+      }
+      console.log(
+        `[parse] ${fallbackCode} label=true sectionLen=${section.length} ` +
+        `links=${links.length} symbols=${symbols.length} actresses=[${actressSet.join(',')}]`
+      )
     }
-    console.log(
-      `[parse] ${fallbackCode} label=${!!labelMatch} sectionLen=${section.length} ` +
-      `links=${links.length} symbols=${symbols.length} actresses=[${actressSet.join(',')}]`
-    )
   } else {
     console.log(`[parse] ${fallbackCode} label NOT FOUND`)
   }
 
-  // 类别：JavDB 用 /tags/xxx 表示真正的类别标签（非 /actors/，后者是演员分组）
-  // 同时 /genres/xxx 兼容老结构；去重 + 清理数字后缀、纯分隔符
+  // 类别：新版为「類別」panel-block 里的 /tags?c5=110 链接；
+  // 旧版为 /tags/xxx 或 /genres/xxx。必须限定在「類別」行内解析，
+  // 否则全页扫描会命中导航栏的 /tags/uncensored?c10=1 等菜单项（無碼/歐美/FC2/動漫）。
   const genresSet = new Set<string>()
-  const genreRe = /href="\/(?:tags|genres)\/[^"]*"[^>]*>([^<]+)<\/a>/g
-  let gm: RegExpExecArray | null
-  while ((gm = genreRe.exec(html)) !== null) {
-    const raw = gm[1].trim()
+  const addGenre = (raw: string) => {
     const clean = cleanGenreName(raw)
     if (clean) genresSet.add(clean)
   }
+  const catLabelRe = /<strong[^>]*>(?:類別|类别)\s*[:：]?\s*<\/strong>/i
+  const catMatch = catLabelRe.exec(html)
+  if (catMatch) {
+    const rest = html.slice(catMatch.index + catMatch[0].length)
+    const closeIdx = rest.indexOf('</div>')
+    const section = rest.slice(0, closeIdx > 0 ? closeIdx : Math.min(rest.length, 2000))
+    const tagLinkRe = /<a\b[^>]*href="[^"]*\/(?:tags|genres)[^"]*"[^>]*>([^<]+)<\/a>/g
+    let tm: RegExpExecArray | null
+    while ((tm = tagLinkRe.exec(section)) !== null) addGenre(tm[1])
+  }
+  if (genresSet.size === 0) {
+    // 兜底：全页新版 /tags?c\d+= 链接（不会命中导航栏 /tags/xxx 路径）
+    const newTagRe = /<a\b[^>]*href="[^"]*\/tags\?c\d+=[^"]*"[^>]*>([^<]+)<\/a>/g
+    let tm: RegExpExecArray | null
+    while ((tm = newTagRe.exec(html)) !== null) addGenre(tm[1])
+  }
+  if (genresSet.size === 0) {
+    // 兜底：旧版 /tags/xxx、/genres/xxx，过滤导航栏常见菜单项
+    const NAV_TAGS = new Set(['有碼', '無碼', '歐美', 'FC2', '動漫', '排行榜', '演員', '系列', '片商'])
+    const oldTagRe = /<a\b[^>]*href="[^"]*\/(?:tags|genres)\/[^"]*"[^>]*>([^<]+)<\/a>/g
+    let tm: RegExpExecArray | null
+    while ((tm = oldTagRe.exec(html)) !== null) {
+      const raw = tm[1].trim()
+      if (!NAV_TAGS.has(raw)) addGenre(raw)
+    }
+  }
   const genres = [...genresSet]
+
+  // 评分：新版页面值为「4.14分, 由2071人評價」，只保留数值部分，
+  // 避免下游 parseFloat(replace(/[^0-9.]/g,'')) 把评价人数拼进分数。
+  const ratingRaw = metaVal('評分', '评分')
+  const rating = ratingRaw ? ratingRaw.match(/\d+(?:\.\d+)?/)?.[0] ?? ratingRaw : undefined
 
   // 关键截图（大图）：samples/<xx>/<UID>_l_<N>.jpg
   const samples: string[] = []
@@ -353,16 +527,13 @@ export function parseJavdbDetailHtml(html: string, fallbackCode: string): JavdbD
     code,
     title,
     cover,
-    date: meta['日期'],
-    duration: meta['時長'],
-    director: meta['導演'],
-    studio: meta['片商'],
-    series: meta['系列'],
-    rating: meta['評分'],
+    date: metaVal('日期'),
+    duration: metaVal('時長', '时长'),
+    director: metaVal('導演', '导演'),
+    studio: metaVal('片商'),
+    series: metaVal('系列'),
+    rating,
     genres,
-    // 对外暴露的「演员」统一为女优。
-    // 若解析未命中任何 ♀（页面无性别标记或结构异常），actresses 留空，
-    // **绝不**回退到整组演员 —— 那会把男演员全部当成女优（旧版的坑）。
     actors: actressSet,
     actresses: actressSet,
     samples,

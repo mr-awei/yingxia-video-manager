@@ -45,6 +45,7 @@ eq(extractCode('261ARA-394'), '261ARA-394', '数字开头 261ARA-394')
 eq(extractCode('476MLA-203'), '476MLA-203', '数字开头 476MLA-203')
 eq(extractCode('259LUXU-1186'), '259LUXU-1186', '数字开头 259LUXU-1186')
 eq(extractCode('200GANA-1459'), '200GANA-1459', '数字开头 200GANA-1459')
+eq(extractCode('324SRTD-0366.mp4'), '324SRTD-0366', '数字开头+扩展名 324SRTD-0366.mp4')
 // 6 位时间戳（手机录像 V60803-173433）不能被误认番号
 eq(extractCode('V60803-173433'), '', '手机录像时间戳 V60803-173433 应拒')
 

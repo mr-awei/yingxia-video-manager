@@ -346,19 +346,26 @@ export async function fetchDetailSmart(
     } else {
       // javlibrary：不计数（数据与 javdb/javbus 重叠度高，纯兜底，静默）
       ev({ src, status: 'trying' })
+      const errs: string[] = []
       try {
-        const javlibrary = await fetchJavLibraryDetail(code, settings, undefined, manual)
+        const javlibrary = await fetchJavLibraryDetail(code, settings, (m) => errs.push(m), manual)
         if (javlibrary) {
           srcResults.push({ src, status: 'hit' })
           ev({ src, status: 'hit' })
           console.log(`[smart] ${code} HIT ${src}`)
           return { detail: javlibrary, source: 'javlibrary' }
         }
-        srcResults.push({ src, status: 'no-result' })
-        ev({ src, status: 'no-result' })
-      } catch {
-        srcResults.push({ src, status: 'network-failed' })
-        ev({ src, status: 'network-failed' })
+        if (errs.length > 0) {
+          srcResults.push({ src, status: 'network-failed', detail: errs[0] })
+          ev({ src, status: 'network-failed', detail: errs[0] })
+        } else {
+          srcResults.push({ src, status: 'no-result' })
+          ev({ src, status: 'no-result' })
+        }
+      } catch (e) {
+        const d = (e as Error)?.message || String(e)
+        srcResults.push({ src, status: 'network-failed', detail: d })
+        ev({ src, status: 'network-failed', detail: d })
       }
     }
   }

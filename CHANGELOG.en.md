@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.7.2 (2026-12-14)
+
+**JavLibrary restored + metadata source fixes + 3-step reconcile guide**
+
+- **JavLibrary restored**: The site is protected by Cloudflare managed challenge and plain HTTP fetching always returned 403. It now loads pages through a hidden `BrowserWindow` (native Electron UA, reusing `defaultSession` system proxy) to pass the challenge automatically, then parses the new page layout (title, date, duration, director, studio, rating, genres, actors, cover, screenshots). Hidden windows run in a serial queue and are destroyed after each fetch; first cold start takes ~15–30s and subsequent fetches ~2–4s via reused `cf_clearance`. Challenge timeout and title detection were broadened to reduce flaky timeouts. The main process now tracks the main window handle, so destroying a hidden helper window no longer triggers a false app quit or gets mistaken for the main window by tray / second-instance / activate handlers.
+- **System proxy fix (system mode)**: Previously only `HTTP_PROXY` etc. environment variables were read (usually absent when Electron is launched from Explorer). The app now resolves the Windows system proxy via Chromium `session.resolveProxy` and builds an undici `ProxyAgent` / SOCKS agent, covering both Node.js requests and the Chromium network stack; `testProxyConnectivity` refreshes the resolution first.
+- **JavDB new-page parsing fixes**: Actor parsing supports `actor-female` / `actor-male` classes (with legacy `♀/♂` symbol fallback); genres are scoped to the 「類別」 panel to avoid picking up navigation links; metadata regexes stop at `</div>` and normalize simplified/traditional keys; `cleanGenreName` no longer strips numbers from labels like `4K` or `4小時以上作品`; login pages are detected with a clear cookie prompt; ratings keep only the numeric score (`4.14分, 由2071人評價` → `4.14`).
+- **JavDB anonymous-session fallback**: When no cookie is configured or a request redirects to the login page, the app fetches a guest session cookie (`_jdb_session` etc.) from the homepage and retries once; a manually configured cookie always wins. JavDB currently redirects most anonymous searches to login, so a valid cookie is still recommended.
+- **JavBus & image download fixes**: HTTP 404 from JavBus search (title not indexed) is treated as a normal no-result instead of a network failure, preventing false batch stops; non-2xx and network errors preserve their error code and call `onError`; image downloads retry once without Referer on `ERR_BLOCKED_BY_CLIENT` (e.g. MGStage image host rejecting cross-site detail Referer), fixing 0/N screenshots for those titles.
+- **Javapi / Javinfo error messages**: When Javapi returns no `movie` and upstream sites report errors, the actual failure reason is surfaced (its local JavDB API upstream currently requires JWT login and some scrapers are disabled) instead of a silent no-result; Javinfo without a key still short-circuits quickly (endpoint reachability verified: invalid key returns 401).
+- **Code extraction fix**: Numeric-prefix codes with a file extension (e.g. `324SRTD-0366.mp4`) previously failed to extract; they now return `324SRTD-0366`, with a new assertion in `scripts/check-code.mjs`.
+- **3-step reconcile guide (`ReconcileDialog`)**: The untracked-video reconcile dialog now walks through three steps — copy untracked codes → copy/build an AI prompt (bilingual templates with Excel headers, category system, and rating scale; one-click copy and open Grok) → open the playlist Excel or jump to playlist settings; new zh-CN/en-US i18n strings and App wiring for external links and library settings.
+- **Real-library verification**: Tested JavDB, JavBus, JavLibrary, Javapi, Javinfo and automatic fallback against 93 video folders / 91 unique codes; README / PRD / CHANGELOG (bilingual) updated to v2.7.2.
+
+## v2.7.1 (2026-09-27)
+
+**Large-library performance + data safety hardening**
+
+- **Data safety**: Corrupted `data.json` is no longer silently overwritten with an empty library; the corrupt file is preserved as `data.json.corrupt-<timestamp>`, recovery from `.bak` is attempted, and a rolling `.bak` backup is kept before successful writes. Write failures use exponential backoff retries (1s → 30s cap, 5 attempts).
+- **Startup / scan / reconcile speedups**: O(n²) path lookup replaced with a path→Video index; dead `previewPaths` cleanup moved before persistence so it actually runs; frame extraction process count reduced (8 cover candidates) with a 120s overall deadline; ffmpeg/ffprobe resolution cached; cover sidecar lookup reduced from 35 serial `fs.access` calls to one `readdir`; `extractCode` / `normalizeCode` / `extractBaseCode` results cached with LRU.
+- **UI & main-process responsiveness**: Progress/log events throttled and batched, main-process log writes buffered asynchronously, list view rendering virtualized with `content-visibility: auto`, installer-language registry queries made async, update check routed through the configured proxy, IPC patch sanitization hardened.
+- **Tooling**: Rebuilt `scripts/check-code.mjs` (code extraction self-check, now 45 assertions) and added `npm run check:code`.
+
 ## v2.7.0 (2026-09-09)
 
 **License switched to dual license + in-app license modal + full documentation rewrite**

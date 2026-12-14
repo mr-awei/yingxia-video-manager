@@ -2098,6 +2098,14 @@ export default function App() {
           setSettings(s)
           await runReconcile(libraryId)
         }}
+        onOpenExternal={(url) => window.api.openExternal(url)}
+        onOpenLibrarySettings={() => {
+          if (currentLibrary) {
+            setLibraryId(currentLibrary.id)
+            setLibraryOpen(true)
+            setAddingLibrary(false)
+          }
+        }}
       />
 
       <LibraryModal

@@ -80,13 +80,17 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0]
-    if (win) {
-      win.show()
-      win.focus()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
     }
   })
 }
+
+/** 应用主窗口（区别于 JavLibrary 抓取用的隐藏辅助窗口） */
+let mainWindow: BrowserWindow | null = null
+let hadMainWindow = false
 
 const POSTER_MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -249,6 +253,11 @@ function createWindow(): void {
   })
 
   attachRendererLog(win)
+  mainWindow = win
+  hadMainWindow = true
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
 
   // 调试快捷键：Ctrl+Shift+I 切换开发者工具（打包版也可用，便于排查）
   win.webContents.on('before-input-event', (e, input) => {
@@ -316,16 +325,17 @@ function ensureTray(): void {
 }
 
 function showMainWindow(): void {
-  const win = BrowserWindow.getAllWindows()[0]
-  if (win) {
-    win.show()
-    win.focus()
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
   }
 }
 
-/** 其他窗口全关时：托盘模式不退出，否则正常退出 */
+/** 其他窗口全关时：托盘模式不退出，否则正常退出。
+ *  注意：JavLibrary 等隐藏辅助窗口销毁时也会触发本事件；若主窗口从未创建（如辅助抓取流程），不应误退出。 */
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !runtime.minimizeToTray) {
+  if (process.platform !== 'darwin' && !runtime.minimizeToTray && hadMainWindow) {
     forceQuit = true
     app.quit()
   }
@@ -420,6 +430,6 @@ app.whenReady().then(() => {
   })()
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
   })
 })

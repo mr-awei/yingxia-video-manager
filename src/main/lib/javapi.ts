@@ -49,6 +49,7 @@ interface JavapiMovie {
 interface JavapiResponse {
   code?: string | null
   movie?: JavapiMovie | null
+  videos?: Array<{ siteName?: string; status?: string; error?: string }> | null
 }
 
 /** 请求本地 javapi /api/v1/search（带超时），非 2xx / 无结果返回 null，错误详情进 onError */
@@ -87,6 +88,14 @@ async function lookupMovie(
     }
     const data = (await res.json()) as JavapiResponse
     if (!data?.movie) {
+      // 元数据（movie）缺失且上游站点报错时给出明确失败原因；
+      // 只有确实没有报错（各站点正常返回 not_found）才按无结果静默处理。
+      const videoErrors = (data?.videos ?? [])
+        .filter((v) => v?.status === 'error')
+        .map((v) => v.error || `${v.siteName || 'scraper'}:error`)
+      if (videoErrors.length > 0) {
+        onError?.(`本地 Javapi 未返回影片元数据（上游异常：${videoErrors.slice(0, 3).join('；')}）`)
+      }
       // 无结果正常静默（与 javdb/javbus 约定一致，不触发批量失败计数）
       return null
     }

@@ -7,8 +7,8 @@
 </div>
 
 <div align="center">
-  <strong>v2.7.0</strong> ·
-  <span>2026-09-09</span> ·
+  <strong>v2.7.2</strong> ·
+  <span>2026-12-14</span> ·
   <a href="CHANGELOG.en.md">Changelog</a>
 </div>
 
@@ -37,12 +37,12 @@ YingXia is a Windows desktop app that turns a local video folder into a beautifu
 - Choose "flat view" or "grouped by category" as the default in Settings
 
 ### 🔍 Smart Metadata Fetch
-- Auto-identifies video codes and fetches metadata from configurable sourceswith automatic fallback
+- Auto-identifies video codes and fetches metadata from configurable sources (JavDB, JavBus, JavLibrary, Javapi, Javinfo) with automatic fallback
 - Drag-to-reorder sources, pause/resume/stop the batch, per-video failure reasons shown both as a toast and inline in the detail page
 - Manual code input after failed backfill
 
 ### 🎬 Series Episodes & Frame Extraction
-- Multiple files for the same code  show as one card; the detail page lists episodes and lets you switch
+- Multiple files for the same code (e.g. `SONE-560_1.mp4`, `SONE-560_2.mp4`) show as one card; the detail page lists episodes and lets you switch
 - When no source cover is available, ffmpeg extracts 12–22 candidate frames and automatically rejects black, white, blurry, or monotonous frames
 - Auto-framing and manual "Re-frame" share the same multi-frame pipeline
 
@@ -112,12 +112,26 @@ npm install
 npm run dev        # start dev mode (DevTools opens automatically)
 npm run build      # build renderer + main + preload
 npm run typecheck  # TypeScript type checking
+npm run check:code # code-extraction regression self-check
 npm run pack       # clean + build + electron-builder installer
 ```
 
 ---
 
 ## Version History
+
+**v2.7.2** (2026-12-14) — JavLibrary restored + metadata source fixes + 3-step reconcile guide
+
+- JavLibrary restored via hidden Electron browser window passing Cloudflare verification, with new page parser and serialized fetch queue
+- System proxy resolution for the `system` mode fixed for both Node.js and Chromium network stacks; JavDB parsing / rating / guest-session fallback improved
+- JavBus 404 treated as normal no-result; MGStage screenshot download fixed; Javapi upstream errors surfaced; code extraction supports numeric-prefix codes with file extensions
+- Reconcile dialog adds a 3-step guide with bilingual AI prompt copy / open Grok / open playlist Excel and settings shortcuts
+
+**v2.7.1** (2026-09-27) — Large-library performance + data safety hardening
+
+- Corrupted `data.json` preserved and `.bak` recovery / rolling backup added; write retries with exponential backoff
+- O(1) path index for scan/reconcile, LRU code-extraction cache, frame-extraction convergence, async log writes, virtualized list view
+- Added `scripts/check-code.mjs` regression self-check
 
 **v2.7.0** (2026-09-09) — License switched to dual license + in-app license modal + full documentation rewrite
 
@@ -134,7 +148,7 @@ Older releases: see [CHANGELOG.en.md](CHANGELOG.en.md).
 
 1. **Zero uploads**: The app never transmits any user data — no video lists, no tags, no ratings, no file paths, no filenames — to any server.
 2. **Local-only storage**: All data lives in `%APPDATA%\local-video-manager\data.json`. Back it up or delete it at any time.
-3. **Anonymous network requests**: Outbound requests are only made when you explicitly configure a cover/metadata source. Requests carry no identifying headers (anonymous User-Agent, no cookies).
+3. **On-demand network requests**: Outbound requests are only made after you explicitly configure a cover/metadata source. Requests carry only what is required to access that source (such as a source cookie or site session) and never upload any local media library, paths, or file contents.
 4. **Works fully offline**: With the network disconnected, every core feature — scanning, browsing, details, playback, reconciliation — functions normally. Only the optional fetch features stop.
 
 ---

@@ -34,16 +34,20 @@ async function getText(url: string, settings: Settings, cookie?: string): Promis
     console.log(`[javbus] ok ${url} status=${res.status} time=${Date.now() - t0}ms`)  
     if (!res.ok) {
       console.log(`[javbus] HTTP ${res.status} ${url}`)
-      return ''
+      const err: NodeJS.ErrnoException = new Error(`HTTP ${res.status}`)
+      err.code = `HTTP_${res.status}`
+      throw err
     }
     return await res.text()
   } catch (e) {
-    // 底层网络层错误（DNS/TLS/连接拒绝/超时）。原 fetch 抛 "fetch failed" 没有任何细节，
-    // 包装成更可读的格式：URL + 错误码 + 错误消息
+    // 底层网络层错误（DNS/TLS/连接拒绝/超时）或非 2xx。原 fetch 抛 "fetch failed" 没有任何细节，
+    // 包装成更可读的格式：URL + 错误码 + 错误消息（保留 code 供调用方识别 HTTP_404 等）
     const err = e as NodeJS.ErrnoException
     const detail = `${err?.code || err?.name || 'UNKNOWN'} ${err?.message || e}`
     console.log(`[javbus] fetch failed ${url} :: ${detail} time=${Date.now() - t0}ms`)
-    throw new Error(`JavBus fetch failed: ${url} → ${detail}`)
+    const wrapped: NodeJS.ErrnoException = new Error(`JavBus fetch failed: ${url} → ${detail}`)
+    wrapped.code = err?.code
+    throw wrapped
   } finally {
     clearTimeout(timer)
   }
@@ -196,12 +200,31 @@ export async function fetchJavBusDetail(
     onError?.('JavBus 年龄验证失败（无法获取 age=verified cookie）')
     return null
   }
-  const detailUrl = await searchDetailUrl(codeNorm, settings, cookie)
+  let detailUrl: string | null
+  try {
+    detailUrl = await searchDetailUrl(codeNorm, settings, cookie)
+  } catch (e) {
+    // JavBus 搜索页对「番号不存在 / 未收录」返回 HTTP 404，这是正常无结果，不应算网络失败
+    // （否则连续几部它没收录的片就会触发批量停止整批）。
+    if ((e as NodeJS.ErrnoException)?.code === 'HTTP_404') {
+      console.log(`[javbus] search ${codeNorm} not found (HTTP 404)`)
+      return null
+    }
+    // 网络失败/其他 HTTP 异常要回调 onError，否则批量抓取不会累计 JavBus 失败次数、无法自动停止
+    onError?.(`JavBus 搜索请求失败：${(e as Error)?.message || e}`)
+    return null
+  }
   if (!detailUrl) {
     // 「搜索无结果」正常静默（同「无法识别番号」）
     return null
   }
-  const html = await getText(detailUrl, settings, cookie)
+  let html: string
+  try {
+    html = await getText(detailUrl, settings, cookie)
+  } catch (e) {
+    onError?.(`JavBus 详情页请求失败：${(e as Error)?.message || e}`)
+    return null
+  }
   console.log(`[javbus] detail ${codeNorm} htmlLen=${html.length}`)
   if (!html || /driver-verify/.test(html)) {
     console.log('[javbus] detail blocked by driver-verify')
