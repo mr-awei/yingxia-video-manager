@@ -142,32 +142,6 @@ async function resolveDetailCover(
 }
 
 /**
- * 删除该视频的 ffmpeg 截帧预览图（<videoId>_preview_<n>.jpg）。
- * 封面文件 <videoId>.jpg 会被真实封面下载覆盖复用，不删；只清截帧预览图，
- * 避免「真实封面 + 截帧预览」同时在磁盘/记录里残留。
- */
-async function removeFfmpegPreviewFiles(videoId: string): Promise<void> {
-  try {
-    const dir = postersCacheDir()
-    const entries = await fs.readdir(dir)
-    const prefix = `${videoId}_preview_`
-    for (const f of entries) {
-      const lower = f.toLowerCase()
-      if (lower.startsWith(prefix) && lower.endsWith('.jpg')) {
-        await fs.unlink(path.join(dir, f)).catch(() => {})
-      }
-    }
-  } catch {
-    /* 缓存目录不存在 */
-  }
-}
-
-/** 从详情里取本地化的真实预览图（截图已缓存到本地，跳过远程 URL） */
-function localSamples(detail: JavdbDetail | null | undefined): string[] {
-  return (detail?.samples ?? []).filter((s) => !!s && !/^https?:\/\//.test(s))
-}
-
-/**
  * 把数据源详情回填到 Video 顶层字段（无 Excel 片单视频用得上）。
  * v2.2.13 标签分层后：
  * - actors：演员名单
@@ -786,21 +760,14 @@ export function registerIpc(): void {
     if (!mr.detail) return { ok: false as const, error: mr.error || '未获取到数据' }
     await repo.updateVideo(id, { javdbDetail: mr.detail, ...backfillFromDetail(v, mr.detail) })
     // **列表/详情封面同步**：详情抓取成功且有真实封面，但视频当前是 ffmpeg 截帧 / 占位 / 无封面时，
-    // 用 detail.cover 覆盖（否则列表页还是错误的视频帧）；同时删除旧的 ffmpeg 截帧预览图，
-    // 预览图换成真实截图（本地），避免「真实封面 + 截帧」同时残留
+    // 用 detail.cover 覆盖（否则列表页还是错误的视频帧）。
+    // 注意：详情里的 samples 是网站官方截图（详情页「关键帧预览」直接读 detail.samples），
+    // 不再写入 previewPaths —— previewPaths 专存本地 FFmpeg 截帧（详情页「预览帧」），两者互不覆盖。
     const coverLocal = await resolveDetailCover(mr.detail, id, settings)
     const patch: Partial<Video> = {}
     if (coverLocal) {
       patch.posterSource = mr.detail.source ?? 'javdb'
       patch.posterPath = coverLocal
-      // v2.2.14-fix：样本图一张都没拿到时，**保留**原有 ffmpeg 预览帧——
-      // 之前无条件用 samples（空数组）覆盖 previewPaths + 删除预览帧文件，
-      // 导致「补齐信息」后预览帧神秘消失（哪怕提示成功）。
-      const samples = localSamples(mr.detail)
-      if (samples.length) {
-        patch.previewPaths = samples
-        await removeFfmpegPreviewFiles(id)
-      }
     }
     await repo.updateVideo(id, patch)
     for (const w of BrowserWindow.getAllWindows()) {
@@ -808,8 +775,7 @@ export function registerIpc(): void {
         w.webContents.send(IPC.javdbFetched, {
           videoId: id,
           posterPath: coverLocal,
-          posterSource: mr.detail.source ?? 'javdb',
-          previewPaths: coverLocal && localSamples(mr.detail).length ? localSamples(mr.detail) : undefined
+          posterSource: mr.detail.source ?? 'javdb'
         })
       }
     }
@@ -1047,21 +1013,16 @@ export function registerIpc(): void {
             ) {
               const coverLocal = await resolveDetailCover(mr.detail, v.id, settings)
               if (coverLocal) {
-                // v2.2.14-fix：样本图没拿到时保留原有 ffmpeg 预览帧（原代码 samples 为空也会删预览帧文件）
-                const samples = localSamples(mr.detail)
+                // 与单点补齐一致：samples（网站官方截图）留在 detail.samples 供「关键帧预览」展示，
+                // 不覆盖 previewPaths（本地 FFmpeg 截帧），也不再删除已有的截帧预览文件。
                 const patch: Partial<Video> = { posterSource: mr.detail.source ?? 'javbus', posterPath: coverLocal }
-                if (samples.length) {
-                  patch.previewPaths = samples
-                  await removeFfmpegPreviewFiles(v.id)
-                }
                 await applyPatch(v, patch)
                 for (const w of BrowserWindow.getAllWindows()) {
                   if (!w.isDestroyed()) {
                     w.webContents.send(IPC.javdbFetched, {
                       videoId: v.id,
                       posterPath: coverLocal,
-                      posterSource: mr.detail.source ?? 'javbus',
-                      previewPaths: samples.length ? samples : undefined
+                      posterSource: mr.detail.source ?? 'javbus'
                     })
                   }
                 }

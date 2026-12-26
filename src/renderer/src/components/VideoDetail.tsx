@@ -71,6 +71,11 @@ function formatTech(tech?: Video['techInfo']): string | undefined {
   return p.length ? p.join(' · ') : undefined
 }
 
+/** 路径比较键：统一分隔符与大小写（Windows 路径大小写不敏感） */
+function pathKey(p: string): string {
+  return p.replace(/\\/g, '/').toLowerCase()
+}
+
 /** 失败原因代码（主进程 cacheRemoteImage 产出）→ 本地化人话。
  *  旧版本持久化的中文原因（如「下载超时」）直接原样透传，避免显示翻译占位符。 */
 function renderFailReason(r: string): string {
@@ -96,10 +101,23 @@ export default function VideoDetail({ video, onClose, onPlay, onDetailFetched, o
   const [posterVersion, setPosterVersion] = useState(video.coverVersion ?? 0)
   /** 预览帧缓存失效版本号：重新截帧后文件路径不变但内容已覆盖，+1 强制刷新 */
   const [previewVersion, setPreviewVersion] = useState(0)
+  /** 网站官方截图（本地化路径）归一化集合：用于识别历史数据里被误写入 previewPaths 的重复项 */
+  const samplePathKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const u of detail?.samples ?? []) {
+      if (u && !/^https?:\/\//.test(u)) keys.add(pathKey(u))
+    }
+    return keys
+  }, [detail?.samples])
+  /** 本地 FFmpeg 截帧预览帧：过滤掉与网站官方截图重复的路径（「关键帧预览」已展示，不重复显示） */
+  const previewPaths = useMemo(
+    () => (localVideo.previewPaths ?? []).filter((p) => !samplePathKeys.has(pathKey(p))),
+    [localVideo.previewPaths, samplePathKeys]
+  )
   /** 带缓存失效版本号的预览图 URL 列表 */
   const previewUrls = useMemo(
-    () => localVideo.previewPaths?.map((url) => posterUrl(url, previewVersion) ?? '') ?? [],
-    [localVideo.previewPaths, previewVersion]
+    () => previewPaths.map((url) => posterUrl(url, previewVersion) ?? ''),
+    [previewPaths, previewVersion]
   )
   /** 无预览图自动截帧：本次详情页打开中是否已执行过（防止完成/失败后循环重触发） */
   const autoFramedRef = useRef(false)
@@ -998,12 +1016,12 @@ export default function VideoDetail({ video, onClose, onPlay, onDetailFetched, o
         })()}
 
         {/* ffmpeg 截帧预览帧（封面外的多张预览，本地 previewPaths）；国产片也走这里 */}
-        {localVideo.previewPaths && localVideo.previewPaths.length > 0 ? (
+        {previewPaths.length > 0 ? (
           <div className="mb-6">
             <div className="text-white/80 font-medium mb-2 flex items-center gap-1.5 flex-wrap">
               <Icon name="film" size={13} className="text-white/40" />
-              {t('detail.previewFramesHeader', { count: localVideo.previewPaths.length })}
-              {localVideo.previewPaths.length > 1 ? (
+              {t('detail.previewFramesHeader', { count: previewPaths.length })}
+              {previewPaths.length > 1 ? (
                 <span className="flex items-center gap-1.5 text-white/45 text-[12px] ml-2">
                   <Icon name="info" size={14} className="text-[#FF6B8A] animate-pulse shrink-0" />
                   <span>{t('detail.hoverHint')}</span>
@@ -1039,7 +1057,7 @@ export default function VideoDetail({ video, onClose, onPlay, onDetailFetched, o
                     className="absolute bottom-1.5 right-1.5 opacity-0 group-hover/preview:opacity-100 transition-opacity px-2 py-1 rounded-md bg-white/95 text-slate-900 hover:bg-brand hover:text-white text-[11px] font-medium flex items-center gap-1 no-drag shadow-md shadow-black/25"
                     onClick={(e) => {
                       e.stopPropagation()
-                      void handleSetPreviewAsCover(localVideo.previewPaths![i])
+                      void handleSetPreviewAsCover(previewPaths[i])
                     }}
                     title={t('detail.setAsCoverTitle')}
                   >

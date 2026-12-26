@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.7.4 (2026-12-27)
+
+**Separate site screenshots from local FFmpeg preview frames + remove duplicate preview**
+
+- **Fixed "Key frames" and "Preview frames" showing the same images**: During detail fetch and batch backfill, the main process wrote site screenshots (`detail.samples`) into `previewPaths` and deleted local FFmpeg preview files, so both sections read the same files. Now `samples` is dedicated to "Key frames" (official site screenshots) and `previewPaths` is dedicated to "Preview frames" (local FFmpeg captures); they no longer overwrite each other, and local preview files are no longer deleted.
+- **Duplicate hiding for legacy data**: Before rendering, the detail page filters out `previewPaths` that match a site screenshot path (case-insensitive for Windows paths), so old records no longer show the same images twice; click "Re-capture frames" to generate independent local previews.
+- Removed the unused `removeFfmpegPreviewFiles` / `localSamples` helpers.
+
 ## v2.7.3 (2026-12-27)
 
 **Built-in spec upgraded to 2.0 + reveal-spec button fixed + card duration badge readability**
