@@ -1347,21 +1347,25 @@ export function registerIpc(): void {
       // repo 尚未初始化时兜底中文
     }
 
-    const zhFile = '通用评分与简介规范.md'
-    const enFile = 'AV_Scoring_and_Synopsis_Guide_EN.md'
+    const zhFile = '通用 AV 作品评分与简介规范 2.0.md'
+    const enFile = 'General_AV_Work_Rating_and_Synopsis_Guidelines_2.0_EN.md'
 
     const candidates = lang === 'en-US'
       ? [enFile, zhFile]
       : [zhFile, enFile]
 
     for (const name of candidates) {
-      const devPath = path.join(process.cwd(), 'src', 'main', 'assets', name)
-      const resPath = path.join(process.resourcesPath ?? '', name)
-      if (existsSync(devPath)) return { path: devPath }
-      if (existsSync(resPath)) return { path: resPath }
+      const paths = [
+        path.join(process.cwd(), 'src', 'main', 'assets', name),
+        path.join(app.getAppPath(), 'src', 'main', 'assets', name),
+        path.join(process.resourcesPath ?? '', name)
+      ]
+      for (const p of paths) {
+        if (existsSync(p)) return { path: p }
+      }
     }
 
-    return { path: path.join(process.cwd(), 'src', 'main', 'assets', zhFile) }
+    return { path: '' }
   })
 
   // ---------- 分享：扫描 .torrent → 磁链 → 复制 ----------

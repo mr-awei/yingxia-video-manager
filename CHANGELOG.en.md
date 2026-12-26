@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.7.3 (2026-12-27)
+
+**Built-in spec upgraded to 2.0 + reveal-spec button fixed + card duration badge readability**
+
+- **Built-in spec upgraded to General AV Work Scoring & Synopsis Standard 2.0**: The bundled zh-CN / en-US spec documents are replaced with `通用 AV 作品评分与简介规范 2.0.md` and `General_AV_Work_Rating_and_Synopsis_Guidelines_2.0_EN.md`. The AI prompts in the new-playlist Excel wizard and the reconcile dialog now follow the 2.0 wording (cross-check and never fabricate metadata, score via the eight-dimension system with rationale, 80–180 word synopsis, 9 tag categories, lower confidence or defer the score when information is insufficient).
+- **Fixed "Open spec file location" doing nothing**: After the spec file was renamed, `specGet` still looked for the old filename and fell back to returning a path that does not exist, so `shell.showItemInFolder` failed silently. The zh-CN / en-US filenames in the main process are updated, `specGet` also checks `app.getAppPath()` and returns an empty path when nothing is found, and `electron-builder.yml` `extraResources` now maps the new filenames so the spec is shipped into `resources`.
+- **Fixed unreadable card duration badge in light theme**: The light theme's global `.theme-light .text-white` override turned the badge text dark on its black translucent pill (dark on dark). The duration badge now carries the `card-title` class so it stays white on black in both themes.
+
 ## v2.7.2 (2026-12-14)
 
 **JavLibrary restored + metadata source fixes + 3-step reconcile guide**

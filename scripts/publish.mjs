@@ -17,11 +17,12 @@
 import { execSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const GH = 'https://github.com/mr-awei/yingxia-video-manager.git'
 const GE = 'https://gitee.com/mr-awei/yingxia-video-manager.git'
 
-const root = path.dirname(path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1'))
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 process.chdir(root)
 
 const arg = process.argv[2]?.trim()

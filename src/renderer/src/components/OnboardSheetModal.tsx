@@ -34,56 +34,38 @@ const GROK_URL = 'https://grok.com'
 /** 中文提示词 */
 const PROMPT_TEXT_ZH = `请根据我提供的番号，按照以下要求生成影匣片单 Excel 内容：
 
-1. 先查询该番号的准确信息（片商、剧情、时长、类型等）。
-2. 先确定「分类」（从下方分类体系选一个主分类）。
-3. 用中文撰写详细简介，风格参考下方「简介模版」。
-4. 简介要包含：核心设定、关键过程、高潮/特色内容，语言流畅有画面感。
-5. 简介结束后，参考下方「完整分类标签系统」进行打标签，按 9 个标签类别分栏填写（主题 / 角色 / 服装 / 体型 / 行为 / 玩法 / 场景 / 剧情 / 其他），每栏内多标签用顿号分隔。
-6. 最后给出推荐评分（满分10分，保留两位小数），并简要说明评分依据。
-7. 如果我一次提供多个番号，请逐一处理，保持格式统一。
+1. 先查询并核实番号对应的作品信息，包括片商、发行日期、演员、时长、作品设定等，尽量交叉验证，不能编造未知信息。
+2. 根据《通用 AV 作品评分与简介规范 2.0》确定作品的主分类。
+3. 用中文撰写作品简介，控制在 80–180 字，突出核心设定、主要看点和作品特色，语言自然流畅，避免空泛描述和虚构情节。
+4. 参考规范中的完整标签系统，按 9 个类别填写标签（主题 / 角色 / 服装 / 体型 / 行为 / 玩法 / 场景 / 剧情 / 其他），每栏多个标签用顿号分隔。
+5. 严格按照规范 2.0 的八维评分体系计算推荐评分（满分 10 分，保留两位小数），并简要说明评分依据。资料不足时应降低可信度或暂缓评分，不要强行给分。
+6. 如果一次提供多个番号，请逐一处理，保持格式统一。
 
-【Excel 表头】编号\t品番\t分类\t推荐评分\t简介\t主题\t角色\t服装\t体型\t行为\t玩法\t场景\t剧情\t其他
+【Excel 表头】
 
-【分类体系】从下方选一个最匹配的主分类填入「分类」列：
-- 剧情 / 单体 / 恋爱 / 美少女 / 制服 / 角色扮演 / 校园 / 职场 / 家庭 / 特殊 / 其他
+编号｜品番｜分类｜推荐评分｜简介｜主题｜角色｜服装｜体型｜行为｜玩法｜场景｜剧情｜其他
 
-【评分标准】10 分制：
-- 9.5-10.0 殿堂级必看，综合体验极佳
-- 9.0-9.5 强烈推荐，各方面表现优秀
-- 8.0-9.0 推荐观看，有明显亮点
-- 7.0-8.0 中规中矩，可看
-- 6.0-7.0 及格以上，有不足但不影响观看
-- 5.0-6.0 勉强可看，亮点稀少
-- 5.0 以下 可跳过 / 避雷
+【执行要求】
 
-【简介模版参考】请保持 80-150 字，突出核心设定、关键看点、类型标签。避免剧透关键转折。`
+所有分类、标签、评分、简介及可信度判断，均以《通用 AV 作品评分与简介规范 2.0》为准。如本提示词与规范存在冲突，以规范为准。`
 
 /** English prompt */
-const PROMPT_TEXT_EN = `Generate a YingXia sheet Excel for the given codes. Follow these rules:
+const PROMPT_TEXT_EN = `Generate YingXia playlist Excel content for the codes I provide, following these requirements:
 
-1. Look up accurate metadata for each code (studio, plot, duration, genre, etc.).
-2. Pick one main category from the category system below and write it to the "Category" column.
-3. Write the synopsis in English, using the template style below.
-4. Synopsis should cover: core premise, key moments, highlights. Keep it vivid and engaging.
-5. After the synopsis, assign tags into each of the 9 tag-category columns (Theme / Role / Costume / BodyType / Behavior / Play / Scene / Plot / Other). Separate multiple tags inside one cell with commas.
-6. End with a recommended rating (10-point scale, 2 decimals) and a brief rationale.
-7. Process each code separately if multiple codes are provided. Keep format consistent across all rows.
+1. First look up and verify the work's metadata for each code — studio, release date, cast, runtime, premise, etc. Cross-check sources where possible; never fabricate unknown information.
+2. Determine the work's main category according to the General AV Work Scoring & Synopsis Standard 2.0 (《通用 AV 作品评分与简介规范 2.0》).
+3. Write the work synopsis in English, 80–180 words, highlighting the core premise, main highlights, and notable features in natural, fluent language; avoid vague descriptions and invented plot details.
+4. Refer to the full tag system in the standard and fill tags under the 9 categories (Theme / Role / Costume / BodyType / Behavior / Play / Scene / Plot / Other); separate multiple tags within a column with commas.
+5. Compute the recommended rating strictly using the eight-dimension scoring system in Standard 2.0 (out of 10, two decimal places) and briefly explain the basis. When information is insufficient, lower confidence or defer the rating — do not force a score.
+6. If multiple codes are provided, process each one separately and keep the format consistent.
 
-【Excel columns】ID\tCode\tCategory\tRating\tSynopsis\tTheme\tRole\tCostume\tBodyType\tBehavior\tPlay\tScene\tPlot\tOther
+【Excel columns】
 
-【Category system】Pick the single best-fit category:
-- Story / Solo / Romance / BeautifulGirl / Uniform / Cosplay / School / Workplace / Family / Special / Other
+ID｜Code｜Category｜Rating｜Synopsis｜Theme｜Role｜Costume｜BodyType｜Behavior｜Play｜Scene｜Plot｜Other
 
-【Rating scale】10 points:
-- 9.5-10.0 Masterpiece, essential viewing
-- 9.0-9.5 Strongly recommended, excellent overall
-- 8.0-9.0 Recommended, notable highlights
-- 7.0-8.0 Decent, watchable
-- 6.0-7.0 Above average, some flaws
-- 5.0-6.0 Barely watchable, few highlights
-- Below 5.0 Skip / caution
+【Execution requirement】
 
-【Synopsis template hint】Keep 80-150 words. Highlight core premise, key selling points, and genre tags. Avoid spoiling major twists.`
+All classification, tags, ratings, synopsis, and confidence judgments follow the General AV Work Scoring & Synopsis Standard 2.0. If this prompt conflicts with the standard, the standard prevails.`
 
 /** Pick the right prompt by current locale */
 function getPromptText(): string {

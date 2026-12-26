@@ -13,10 +13,10 @@ files:
 extraResources:
   - CHANGELOG.md
   - CHANGELOG.en.md
-  - from: src/main/assets/通用评分与简介规范.md
-    to: 通用评分与简介规范.md
-  - from: src/main/assets/AV_Scoring_and_Synopsis_Guide_EN.md
-    to: AV_Scoring_and_Synopsis_Guide_EN.md
+  - from: src/main/assets/通用 AV 作品评分与简介规范 2.0.md
+    to: 通用 AV 作品评分与简介规范 2.0.md
+  - from: src/main/assets/General_AV_Work_Rating_and_Synopsis_Guidelines_2.0_EN.md
+    to: General_AV_Work_Rating_and_Synopsis_Guidelines_2.0_EN.md
   - from: build/icon.png
     to: icon.png
   - from: build/yingxia-uninstall-guard.ps1
